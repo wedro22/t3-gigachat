@@ -28,50 +28,95 @@ Write-Host @"
    - Для Cloud.ru (бесплатный GigaChat 4 708B и др.) OpenCode подключается напрямую.
 
 ЧТО СДЕЛАЕТ ЭТОТ СКРИПТ:
-- Сам установит Python, Node.js, T3 Code и агент OpenCode (если их нет в системе).
+- Сам установит winget (если возможно), Python, Node.js, T3 Code и агент OpenCode.
 - Запросит ключи доступа (можно выбрать Sber Studio, Cloud.ru или оба сразу).
 - Автоматически загрузит с серверов ВСЕ доступные модели и пропишет их в OpenCode.
 - Создаст ярлык запуска шлюза (и добавит в автозагрузку) + ярлык обновления моделей.
 "@ -ForegroundColor Gray
 
-# ШАГ 1. Установка Python и Node.js без перезапуска окна PowerShell
-Step "1/5. Проверка Python и Node.js"
+# ШАГ 1. Проверка и автоустановка winget, Python и Node.js
+Step "1/5. Проверка менеджера пакетов winget, Python и Node.js"
+
 if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-    Err "Не найден менеджер пакетов winget. Обновите 'Установщик приложений' (App Installer) в Microsoft Store и запустите снова."
-    return
+    Warn "Менеджер пакетов winget не найден. Пробую установить winget автоматически..."
+    try {
+        $ProgressPreference = 'SilentlyContinue'
+        $msixPath = "$env:TEMP\Microsoft.DesktopAppInstaller.msixbundle"
+        $wingetUrl = 'https://' + 'aka.ms' + '/getwinget'
+        Invoke-WebRequest -Uri $wingetUrl -OutFile $msixPath -UseBasicParsing
+        Add-AppxPackage -Path $msixPath -ErrorAction Stop
+        Refresh-Env
+    } catch {
+        Warn "Не удалось установить winget (в Песочнице Windows службы Store часто отключены). Переключаюсь на прямую установку программ..."
+    }
 }
 
+$hasWinget = [bool](Get-Command winget -ErrorAction SilentlyContinue)
+if ($hasWinget) { Ok "Менеджер пакетов winget готов к работе." }
+
 if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
-    Warn "Python не найден. Скачиваю и устанавливаю Python 3.12..."
-    winget install --id Python.Python.3.12 -e --source winget --accept-package-agreements --accept-source-agreements
+    Warn "Python не найден. Устанавливаю Python 3.12..."
+    if ($hasWinget) {
+        winget install --id Python.Python.3.12 -e --source winget --accept-package-agreements --accept-source-agreements
+    } else {
+        $pyInstaller = "$env:TEMP\python-installer.exe"
+        $pyUrl = 'https://' + 'www.python.org' + '/ftp/python/3.12.8/python-3.12.8-amd64.exe'
+        (New-Object Net.WebClient).DownloadFile($pyUrl, $pyInstaller)
+        Start-Process -FilePath $pyInstaller -ArgumentList "/quiet InstallAllUsers=0 PrependPath=1 Include_test=0" -Wait
+    }
     Refresh-Env
 }
 $pyExe = (Get-Command python -ErrorAction SilentlyContinue).Source
 if (-not $pyExe) {
     $pyExe = (Get-ChildItem "$env:LOCALAPPDATA\Programs\Python", "C:\Python*" -Filter "python.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
 }
-if (-not $pyExe) { Err "Python установлен, но ещё не виден в PATH. Закройте это окно PowerShell, откройте новое и повторите команду."; return }
+if (-not $pyExe) { Err "Не удалось установить Python. Установите его вручную с python.org и повторите."; return }
 Ok "Python готов: $pyExe"
 
 if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
-    Warn "Node.js не найден. Скачиваю и устанавливаю Node.js LTS..."
-    winget install --id OpenJS.NodeJS.LTS -e --source winget --accept-package-agreements --accept-source-agreements
+    Warn "Node.js не найден. Устанавливаю Node.js LTS..."
+    if ($hasWinget) {
+        winget install --id OpenJS.NodeJS.LTS -e --source winget --accept-package-agreements --accept-source-agreements
+    } else {
+        $nodeMsi = "$env:TEMP\node-installer.msi"
+        $nodeUrl = 'https://' + 'nodejs.org' + '/dist/v22.13.1/node-v22.13.1-x64.msi'
+        (New-Object Net.WebClient).DownloadFile($nodeUrl, $nodeMsi)
+        Start-Process -FilePath "msiexec.exe" -ArgumentList "/i `"$nodeMsi`" /qn" -Wait
+    }
     Refresh-Env
 }
 $npmCmd = (Get-Command npm.cmd -ErrorAction SilentlyContinue).Source
 if (-not $npmCmd -and (Test-Path "C:\Program Files\nodejs\npm.cmd")) { $npmCmd = "C:\Program Files\nodejs\npm.cmd" }
-if (-not $npmCmd) { Err "Node.js установлен, но ещё не виден в PATH. Закройте это окно PowerShell, откройте новое и повторите команду."; return }
+if (-not $npmCmd) { Err "Не удалось установить Node.js. Установите его вручную с nodejs.org и повторите."; return }
 Ok "Node.js готов: $npmCmd"
 
 # ШАГ 2. Установка T3 Code и OpenCode
 Step "2/5. Проверка T3 Code и установка агента OpenCode"
-$t3Check = winget list --id "T3.Code" -e 2>$null | Select-String "T3.Code"
-if ($t3Check -or (Test-Path "$env:LOCALAPPDATA\Programs\t3-code")) {
+$t3LocalPath = "$env:LOCALAPPDATA\Programs\t3-code"
+$t3Installed = $false
+if ($hasWinget) {
+    $t3Installed = [bool](winget list --id "T3.Code" -e 2>$null | Select-String "T3.Code")
+}
+
+if ($t3Installed -or (Test-Path $t3LocalPath)) {
     Ok "T3 Code уже установлен."
 } else {
-    Info "Скачиваю и устанавливаю T3 Code через winget..."
+    Info "Скачиваю и устанавливаю T3 Code..."
     try {
-        winget install --id T3.Code -e --source winget --accept-package-agreements --accept-source-agreements
+        if ($hasWinget) {
+            winget install --id T3.Code -e --source winget --accept-package-agreements --accept-source-agreements
+        } else {
+            $ghApi = 'https://' + 'https://github.com' + '/repos/pingdotgg/t3code/releases/latest'
+            $rel = Invoke-RestMethod -Uri $ghApi -Headers @{ "User-Agent" = "PowerShell" }
+            $asset = $rel.assets | Where-Object { $_.name -match "\.exe$" -and $_.name -notmatch "blockmap" } | Select-Object -First 1
+            if ($asset) {
+                $t3Exe = "$env:TEMP\t3code-setup.exe"
+                (New-Object Net.WebClient).DownloadFile($asset.browser_download_url, $t3Exe)
+                Start-Process -FilePath $t3Exe -ArgumentList "/S" -Wait
+            } else {
+                throw "Не найден установочный .exe файл в релизе GitHub"
+            }
+        }
         Ok "T3 Code установлен."
     } catch {
         Warn "Не удалось установить T3 Code автоматически. Скачайте его с сайта t3.codes (настройка продолжится)."
@@ -205,7 +250,7 @@ if (`$useSber) {
             break
         } catch { Start-Sleep -Seconds 2 }
     }
-    if (`$sberModels) {
+    if (`$sberModels -and `$sberModels.Count -gt 0) {
         `$sberMap = @{}
         foreach (`$m in `$sberModels) { `$sberMap[`$m] = @{ name = "`$m (Sber)" } }
         `$providersMap['gigachat_sber'] = @{
@@ -216,7 +261,7 @@ if (`$useSber) {
         }
         `$defSber = if (`$sberModels -contains 'GigaChat-3-Pro') { 'GigaChat-3-Pro' } else { `$sberModels[0] }
         `$defaultModelFull = "gigachat_sber/`$defSber"
-        Write-Host "[OK] Sber Studio: загружено моделей - `$(`$sberModels.Count)" -ForegroundColor Green
+        Write-Host "[OK] Sber Studio: загружено моделей с сервера - `$(`$sberModels.Count)" -ForegroundColor Green
     } else {
         Write-Host "[ОШИБКА] Не удалось получить модели от Sber Studio (проверьте ключ или окно шлюза)." -ForegroundColor Red
     }
