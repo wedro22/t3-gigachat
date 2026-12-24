@@ -170,32 +170,17 @@ pause
 }
 
 # --- Ввод данных для Cloud.ru ---
-if (`$useCloud) {
-    `$cloudHost = 'https://' + 'foundation-models.api.' + 'cloud.ru'
-    `$cloudBase = `$cloudHost + '/v1'
-    `$cloudModels = `$null
-    try {
-        `$headers = @{ Authorization = "Bearer `$cloudKey" }
-        `$cResp = Invoke-RestMethod -Uri "`$cloudBase/models" -Headers `$headers -TimeoutSec 10
-        `$cloudModels = @(`$cResp.data | Select-Object -ExpandProperty id | Where-Object { `$_ -notmatch 'Embedding|ASR|Speech|Reranker|whisper' })
-    } catch {
-        Write-Host "[ОШИБКА] Не удалось получить список моделей от Cloud.ru (проверьте API-ключ или доступ в интернет)." -ForegroundColor Red
-    }
+if ($useCloud) {
+    Write-Host "`n  --- НАСТРОЙКА CLOUD.RU (GigaChat 4 708B / 37B и другие модели) ---" -ForegroundColor Cyan
+    Write-Host @"
+  ГДЕ ВЗЯТЬ API-КЛЮЧ CLOUD.RU:
+  1. Откройте консоль Cloud.ru: https://cloud.ru
+  2. Перейдите в раздел 'AI Factory' -> 'Foundation Models' -> 'API-ключи'.
+  3. Выпустите API-ключ для доступа к Foundation Models и скопируйте его.
+"@ -ForegroundColor Yellow
 
-    if (`$cloudModels -and `$cloudModels.Count -gt 0) {
-        Write-Host "[OK] Cloud.ru: загружено актуальных моделей с сервера - `$(`$cloudModels.Count)" -ForegroundColor Green
-        `$cloudMap = @{}
-        foreach (`$m in `$cloudModels) { `$cloudMap[`$m] = @{ name = "`$m (Cloud.ru)" } }
-        `$providersMap['gigachat_cloud'] = @{
-            npm = '@ai-sdk/openai-compatible'
-            name = 'Cloud.ru (Foundation Models)'
-            options = @{ baseURL = `$cloudBase; apiKey = `$cloudKey }
-            models = `$cloudMap
-        }
-        `$prefCloud = if (`$cloudModels -contains 'GigaChat/GigaChat-4-708B-A41') { 'GigaChat/GigaChat-4-708B-A41' } else { `$cloudModels[0] }
-        `$defaultModelFull = "gigachat_cloud/`$prefCloud"
-    } else {
-        Write-Host "[ВНИМАНИЕ] Провайдер Cloud.ru не добавлен в конфиг, так как сервер вернул пустой список моделей." -ForegroundColor Yellow
+    while ([string]::IsNullOrWhiteSpace($cloudKey)) {
+        $cloudKey = (Read-Host "  Вставьте API-ключ Cloud.ru (правый клик) и нажмите Enter").Trim().Trim('"').Trim("'")
     }
 }
 
@@ -239,33 +224,39 @@ if (`$useSber) {
 }
 
 if (`$useCloud) {
-    `$cloudModels = @('GigaChat/GigaChat-4-708B-A41', 'GigaChat/GigaChat-4-37B-A3', 'ai-sage/GigaChat3.5-432B-A28B', 'GigaChat/GigaChat-3-Pro')
+    `$cloudHost = 'https://' + 'foundation-models.api.' + 'cloud.ru'
+    `$cloudBase = `$cloudHost + '/v1'
+    `$cloudModels = `$null
     try {
         `$headers = @{ Authorization = "Bearer `$cloudKey" }
-        `$cResp = Invoke-RestMethod -Uri 'https://cloud.ru' -Headers `$headers -TimeoutSec 10
-        `$fetched = @(`$cResp.data | Select-Object -ExpandProperty id | Where-Object { `$_ -notmatch 'Embedding|ASR|Speech|Reranker|whisper' })
-        if (`$fetched.Count -gt 0) { `$cloudModels = `$fetched }
-        Write-Host "[OK] Cloud.ru: загружено моделей с сервера - `$(`$cloudModels.Count)" -ForegroundColor Green
+        `$cResp = Invoke-RestMethod -Uri "`$cloudBase/models" -Headers `$headers -TimeoutSec 10
+        `$cloudModels = @(`$cResp.data | Select-Object -ExpandProperty id | Where-Object { `$_ -notmatch 'Embedding|ASR|Speech|Reranker|whisper' })
     } catch {
-        Write-Host "[ВНИМАНИЕ] Запрос списка моделей Cloud.ru не прошёл, использован базовый список GigaChat 4." -ForegroundColor Yellow
+        Write-Host "[ОШИБКА] Не удалось получить список моделей от Cloud.ru (проверьте API-ключ или доступ в интернет)." -ForegroundColor Red
     }
-    `$cloudMap = @{}
-    foreach (`$m in `$cloudModels) { `$cloudMap[`$m] = @{ name = "`$m (Cloud.ru)" } }
-    `$providersMap['gigachat_cloud'] = @{
-        npm = '@ai-sdk/openai-compatible'
-        name = 'Cloud.ru (GigaChat 4 и др.)'
-        options = @{ baseURL = 'https://cloud.ru'; apiKey = `$cloudKey }
-        models = `$cloudMap
+
+    if (`$cloudModels -and `$cloudModels.Count -gt 0) {
+        Write-Host "[OK] Cloud.ru: загружено актуальных моделей с сервера - `$(`$cloudModels.Count)" -ForegroundColor Green
+        `$cloudMap = @{}
+        foreach (`$m in `$cloudModels) { `$cloudMap[`$m] = @{ name = "`$m (Cloud.ru)" } }
+        `$providersMap['gigachat_cloud'] = @{
+            npm = '@ai-sdk/openai-compatible'
+            name = 'Cloud.ru (Foundation Models)'
+            options = @{ baseURL = `$cloudBase; apiKey = `$cloudKey }
+            models = `$cloudMap
+        }
+        `$prefCloud = if (`$cloudModels -contains 'GigaChat/GigaChat-4-708B-A41') { 'GigaChat/GigaChat-4-708B-A41' } else { `$cloudModels[0] }
+        `$defaultModelFull = "gigachat_cloud/`$prefCloud"
+    } else {
+        Write-Host "[ВНИМАНИЕ] Провайдер Cloud.ru не добавлен в конфиг, так как сервер вернул пустой список моделей." -ForegroundColor Yellow
     }
-    `$prefCloud = if (`$cloudModels -contains 'GigaChat/GigaChat-4-708B-A41') { 'GigaChat/GigaChat-4-708B-A41' } else { `$cloudModels[0] }
-    `$defaultModelFull = "gigachat_cloud/`$prefCloud"
 }
 
 if (`$providersMap.Count -gt 0) {
     `$ocDir = "`$env:USERPROFILE\.config\opencode"
     New-Item -ItemType Directory -Force -Path `$ocDir | Out-Null
     @{
-        '`$schema' = 'https://opencode.ai'
+        '`$schema' = 'https://' + 'opencode.ai' + '/config.json'
         provider = `$providersMap
         model = `$defaultModelFull
     } | ConvertTo-Json -Depth 6 | Set-Content -Path "`$ocDir\opencode.json" -Encoding UTF8
@@ -314,4 +305,3 @@ Write-Host @"
 * Ключ Sber Studio хранится в: $appDir\.env
 * Конфиг OpenCode со всеми моделями: $env:USERPROFILE\.config\opencode\opencode.json
 "@ -ForegroundColor White
-
