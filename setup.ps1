@@ -170,19 +170,35 @@ pause
 }
 
 # --- Ввод данных для Cloud.ru ---
-if ($useCloud) {
-    Write-Host "`n  --- НАСТРОЙКА CLOUD.RU (GigaChat 4 708B / 37B и другие модели) ---" -ForegroundColor Cyan
-    Write-Host @"
-  ГДЕ ВЗЯТЬ API-КЛЮЧ CLOUD.RU:
-  1. Откройте консоль Cloud.ru: https://cloud.ru
-  2. Перейдите в раздел 'AI Factory' -> 'Foundation Models' -> 'API-ключи' (или 'Сервисные аккаунты').
-  3. Выпустите API-ключ для доступа к Foundation Models и скопируйте его.
-"@ -ForegroundColor Yellow
+if (`$useCloud) {
+    `$cloudHost = 'https://' + 'foundation-models.api.' + 'cloud.ru'
+    `$cloudBase = `$cloudHost + '/v1'
+    `$cloudModels = `$null
+    try {
+        `$headers = @{ Authorization = "Bearer `$cloudKey" }
+        `$cResp = Invoke-RestMethod -Uri "`$cloudBase/models" -Headers `$headers -TimeoutSec 10
+        `$cloudModels = @(`$cResp.data | Select-Object -ExpandProperty id | Where-Object { `$_ -notmatch 'Embedding|ASR|Speech|Reranker|whisper' })
+    } catch {
+        Write-Host "[ОШИБКА] Не удалось получить список моделей от Cloud.ru (проверьте API-ключ или доступ в интернет)." -ForegroundColor Red
+    }
 
-    while ([string]::IsNullOrWhiteSpace($cloudKey)) {
-        $cloudKey = (Read-Host "  Вставьте API-ключ Cloud.ru (правый клик) и нажмите Enter").Trim().Trim('"').Trim("'")
+    if (`$cloudModels -and `$cloudModels.Count -gt 0) {
+        Write-Host "[OK] Cloud.ru: загружено актуальных моделей с сервера - `$(`$cloudModels.Count)" -ForegroundColor Green
+        `$cloudMap = @{}
+        foreach (`$m in `$cloudModels) { `$cloudMap[`$m] = @{ name = "`$m (Cloud.ru)" } }
+        `$providersMap['gigachat_cloud'] = @{
+            npm = '@ai-sdk/openai-compatible'
+            name = 'Cloud.ru (Foundation Models)'
+            options = @{ baseURL = `$cloudBase; apiKey = `$cloudKey }
+            models = `$cloudMap
+        }
+        `$prefCloud = if (`$cloudModels -contains 'GigaChat/GigaChat-4-708B-A41') { 'GigaChat/GigaChat-4-708B-A41' } else { `$cloudModels[0] }
+        `$defaultModelFull = "gigachat_cloud/`$prefCloud"
+    } else {
+        Write-Host "[ВНИМАНИЕ] Провайдер Cloud.ru не добавлен в конфиг, так как сервер вернул пустой список моделей." -ForegroundColor Yellow
     }
 }
+
 # ШАГ 4. Создаём автономный скрипт синхронизации ВСЕХ доступных моделей
 Step "4/5. Загрузка актуальных списков моделей с серверов и настройка OpenCode"
 
