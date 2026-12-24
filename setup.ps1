@@ -186,12 +186,13 @@ if ($useCloud) {
 # ШАГ 4. Создаём автономный скрипт синхронизации ВСЕХ доступных моделей
 Step "4/5. Загрузка актуальных списков моделей с серверов и настройка OpenCode"
 
+$safeCloudKey = $cloudKey.Replace("'", "''")
 $syncScript = "$appDir\sync-models.ps1"
 @"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 `$useSber  = `$$useSber
 `$useCloud = `$$useCloud
-`$cloudKey = '$cloudKey'
+`$cloudKey = '$safeCloudKey'
 `$providersMap = @{}
 `$defaultModelFull = ''
 
@@ -256,10 +257,8 @@ if (`$providersMap.Count -gt 0) {
 }
 "@ | Set-Content -Path $syncScript -Encoding UTF8
 
-# Запускаем синхронизацию моделей прямо сейчас
 & powershell -ExecutionPolicy Bypass -File $syncScript
 
-# Создаём ярлык на Рабочем столе для обновления списка моделей в будущем (без переустановки)
 $Wsh = New-Object -ComObject WScript.Shell
 $updLnk = "$env:USERPROFILE\Desktop\Обновить список моделей GigaChat.lnk"
 $u = $Wsh.CreateShortcut($updLnk)
@@ -267,15 +266,17 @@ $u.TargetPath = "powershell.exe"
 $u.Arguments = "-ExecutionPolicy Bypass -NoExit -File `"$syncScript`""
 $u.WorkingDirectory = $appDir
 $u.Save()
-Ok "На Рабочем столе создан ярлык 'Обновить список моделей GigaChat' (для будущего обновления новых моделей)."
+Ok "На Рабочем столе создан ярлык 'Обновить список моделей GigaChat'."
 
 # ШАГ 5. Контрольный тест и инструкция
 Step "5/5. Контрольный тест и финальная инструкция"
 if ($useSber) {
     try {
-        $body = @{ model = "GigaChat-2"; messages = @(@{ role = "user"; content = "Ответь одной цифрой: 1+1=" }) } | ConvertTo-Json -Depth 3
+        $testRespModels = Invoke-RestMethod -Uri "http://localhost:8090/v1/models" -TimeoutSec 5
+        $testModelId = ($testRespModels.data | Select-Object -ExpandProperty id | Where-Object { $_ -notmatch "Embedding" } | Select-Object -First 1)
+        $body = @{ model = $testModelId; messages = @(@{ role = "user"; content = "Ответь одной цифрой: 1+1=" }) } | ConvertTo-Json -Depth 3
         $ans = Invoke-RestMethod -Uri "http://localhost:8090/v1/chat/completions" -Method Post -Body $body -ContentType "application/json; charset=utf-8" -TimeoutSec 20
-        Ok "Контрольный тест Sber Studio пройден! Ответ нейросети: $($ans.choices[0].message.content.Trim())"
+        Ok "Контрольный тест Sber Studio ($testModelId) пройден! Ответ: $($ans.choices[0].message.content.Trim())"
     } catch { Warn "Тестовый запрос к Sber Studio не прошёл (проверьте выбранную модель в T3 Code)." }
 }
 
@@ -293,8 +294,8 @@ Write-Host @"
 (GigaChat 4 708B с Cloud.ru или GigaChat 3 Ultra/Pro со Sber Studio).
 
 ПОЛЕЗНЫЕ ФАЙЛЫ И ЯРЛЫКИ:
-* Если на Cloud.ru или в Sber Studio появятся новые модели (например, GigaChat 5) —
-  просто запустите ярлык 'Обновить список моделей GigaChat' на Рабочем столе.
+* Если выйдут новые модели — запустите ярлык 'Обновить список моделей GigaChat' на Рабочем столе.
 * Ключ Sber Studio хранится в: $appDir\.env
 * Конфиг OpenCode со всеми моделями: $env:USERPROFILE\.config\opencode\opencode.json
 "@ -ForegroundColor White
+
