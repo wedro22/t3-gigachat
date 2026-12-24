@@ -1,1 +1,1 @@
-Set-ExecutionPolicy Bypass -Scope Process -Force; $f="$env:TEMP\setup.ps1"; (New-Object Net.WebClient).DownloadFile("https://raw.githubusercontent.com/wedro22/t3-gigachat/refs/heads/main/setup.ps1", $f); & $f
+Set-ExecutionPolicy Bypass -Scope Process -Force; $f="$env:TEMP\setup.ps1"; $wc=New-Object Net.WebClient; $wc.Encoding=[Text.Encoding]::UTF8; $wc.DownloadString("https://raw.githubusercontent.com/wedro22/t3-gigachat/refs/heads/main/setup.ps1") | Set-Content -Path $f -Encoding UTF8; & $f
