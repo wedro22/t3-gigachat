@@ -1,1 +1,1 @@
-Set-ExecutionPolicy Bypass -Scope Process -Force; iex ([Text.Encoding]::UTF8.GetString((Invoke-WebRequest -Uri "https://raw.githubusercontent.com/wedro22/t3-gigachat/refs/heads/main/setup.ps1" -UseBasicParsing).Content))
+Set-ExecutionPolicy Bypass -Scope Process -Force; $f="$env:TEMP\setup.ps1"; (New-Object Net.WebClient).DownloadFile("https://raw.githubusercontent.com/wedro22/t3-gigachat/refs/heads/main/setup.ps1", $f); & $f
