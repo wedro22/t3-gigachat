@@ -1,0 +1,1 @@
+Set-ExecutionPolicy Bypass -Scope Process -Force; iex ([Text.Encoding]::UTF8.GetString((Invoke-WebRequest -Uri "https://raw.githubusercontent.com/wedro22/t3-gigachat/refs/heads/main/setup.ps1" -UseBasicParsing).Content))
