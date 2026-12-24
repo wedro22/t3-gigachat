@@ -107,7 +107,7 @@ if ($useSber) {
     Write-Host "`n  --- НАСТРОЙКА SBER STUDIO (GigaChat 3) ---" -ForegroundColor Cyan
     Write-Host @"
   ГДЕ ВЗЯТЬ КЛЮЧ:
-  1. Откройте в браузере: https://developers.sber.ru/studio/workspaces
+  1. Откройте в браузере: https://sber.ru
   2. Войдите через Сбер ID -> откройте проект 'GigaChat API' -> слева 'Настройки API'.
   3. Нажмите 'Получить ключ' и скопируйте длинный 'Authorization Key' (не Client ID!).
 "@ -ForegroundColor Yellow
@@ -183,7 +183,6 @@ if ($useCloud) {
         $cloudKey = (Read-Host "  Вставьте API-ключ Cloud.ru (правый клик) и нажмите Enter").Trim().Trim('"').Trim("'")
     }
 }
-
 # ШАГ 4. Создаём автономный скрипт синхронизации ВСЕХ доступных моделей
 Step "4/5. Загрузка актуальных списков моделей с серверов и настройка OpenCode"
 
