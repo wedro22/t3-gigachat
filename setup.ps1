@@ -4,6 +4,7 @@
 #>
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = "Stop"
+Set-ExecutionPolicy RemoteSigned -Scope CurrentUser -Force -ErrorAction SilentlyContinue
 
 function Step($t) { Write-Host "`n=====================================================================" -ForegroundColor DarkCyan; Write-Host "[ШАГ] $t" -ForegroundColor Cyan }
 function Info($t) { Write-Host "  [ОТЛАДКА]  $t" -ForegroundColor Gray }
@@ -192,27 +193,29 @@ GPT2GIGA_PORT=8090
     $launcherCmd = "$appDir\start-gigachat-proxy.cmd"
     @"
 @echo off
-title GigaChat Local Proxy (localhost:8090)
 cd /d "$appDir"
-echo Шлюз GigaChat работает на http://localhost:8090 (не закрывайте окно при работе в T3 Code).
 "$proxyExe"
-pause
 "@ | Set-Content -Path $launcherCmd -Encoding ASCII
+
+    $hiddenVbs = "$appDir\start-hidden.vbs"
+    "CreateObject(`"WScript.Shell`").Run `"`"`"$launcherCmd`"`"`", 0, False" | Set-Content -Path $hiddenVbs -Encoding ASCII
 
     $Wsh = New-Object -ComObject WScript.Shell
     $deskLnk = "$env:USERPROFILE\Desktop\Запуск GigaChat для T3 Code.lnk"
     $s = $Wsh.CreateShortcut($deskLnk)
-    $s.TargetPath = $launcherCmd; $s.WorkingDirectory = $appDir; $s.WindowStyle = 7; $s.Save()
+    $s.TargetPath = $hiddenVbs; $s.WorkingDirectory = $appDir; $s.Save()
 
     $auto = (Read-Host "  Добавить запуск шлюза в автозагрузку Windows, чтобы не запускать его вручную после перезагрузки ПК? (y/n) [y]").Trim().ToLower()
     if ($auto -ne "n") {
         Copy-Item $deskLnk "$([Environment]::GetFolderPath('Startup'))\Запуск GigaChat для T3 Code.lnk" -Force
-        Ok "Шлюз добавлен в автозагрузку Windows."
+        Ok "Шлюз добавлен в автозагрузку Windows (в скрытом фоновом режиме)."
     }
 
     Get-Process -Name "gpt2giga" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 1
-    Start-Process -FilePath $launcherCmd -WindowStyle Minimized
+    Start-Process -FilePath "wscript.exe" -ArgumentList "`"$hiddenVbs`""
+
+
 }
 
 # --- Ввод данных для Cloud.ru ---
@@ -229,96 +232,160 @@ if ($useCloud) {
         $cloudKey = (Read-Host "  Вставьте API-ключ Cloud.ru (правый клик) и нажмите Enter").Trim().Trim('"').Trim("'")
     }
 }
-# ШАГ 4. Создаём автономный скрипт синхронизации ВСЕХ доступных моделей
-Step "4/5. Загрузка актуальных списков моделей с серверов и настройка OpenCode"
+# ШАГ 4. Создаём автономный менеджер ключей, шлюза и синхронизации моделей
+Step "4/5. Настройка менеджера ключей и загрузка актуальных списков моделей"
 
-$safeCloudKey = $cloudKey.Replace("'", "''")
+$ocDir = "$env:USERPROFILE\.config\opencode"
+New-Item -ItemType Directory -Force -Path $ocDir | Out-Null
+$ocFile = "$ocDir\opencode.json"
+
+# Предварительно сохраняем ключ Cloud.ru в конфиг, если выбран Cloud.ru
+if ($useCloud -and -not [string]::IsNullOrWhiteSpace($cloudKey)) {
+    @{
+        '$schema' = 'https://' + 'opencode.ai' + '/config.json'
+        provider = @{
+            gigachat_cloud = @{
+                options = @{ apiKey = $cloudKey }
+            }
+        }
+    } | ConvertTo-Json -Depth 5 | Set-Content -Path $ocFile -Encoding UTF8
+}
+
 $syncScript = "$appDir\sync-models.ps1"
-@"
+$managerCode = @'
+param([switch]$AutoRun)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-`$useSber  = `$$useSber
-`$useCloud = `$$useCloud
-`$cloudKey = '$safeCloudKey'
-`$providersMap = @{}
-`$defaultModelFull = ''
+$appDir = "$env:LOCALAPPDATA\T3-GigaChat-Bridge"
+$envFile = "$appDir\.env"
+$hiddenVbs = "$appDir\start-hidden.vbs"
+$ocFile = "$env:USERPROFILE\.config\opencode\opencode.json"
 
-if (`$useSber) {
-    `$sberModels = `$null
-    for (`$i = 1; `$i -le 12; `$i++) {
+if (-not $AutoRun) {
+    Write-Host "=====================================================================" -ForegroundColor Cyan
+    Write-Host "  УПРАВЛЕНИЕ КЛЮЧАМИ, ШЛЮЗОМ И МОДЕЛЯМИ GIGACHAT" -ForegroundColor White
+    Write-Host "=====================================================================" -ForegroundColor Cyan
+    Write-Host "  [Enter] Просто обновить список моделей (и запустить шлюз, если он выключен)"
+    Write-Host "  [1]     Заменить Authorization Key для Sber Studio и перезапустить шлюз"
+    Write-Host "  [2]     Заменить API-ключ для Cloud.ru (GigaChat 4)"
+    $act = (Read-Host "`n  Выберите действие").Trim()
+
+    if ($act -eq "1") {
+        $newKey = (Read-Host "  Вставьте новый Authorization Key из Sber Studio").Trim().Trim('"').Trim("'")
+        if ($newKey.Length -ge 45 -and (Test-Path $envFile)) {
+            (Get-Content $envFile) -replace '^GIGACHAT_CREDENTIALS=.*', "GIGACHAT_CREDENTIALS=$newKey" | Set-Content $envFile -Encoding UTF8
+            Write-Host "  [ГОТОВО] Новый ключ Sber Studio сохранён в .env." -ForegroundColor Green
+            Get-Process -Name "gpt2giga" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 1
+        } else {
+            Write-Host "  [ОШИБКА] Ключ слишком короткий или файл .env не найден." -ForegroundColor Red
+        }
+    }
+    elseif ($act -eq "2") {
+        $newCloud = (Read-Host "  Вставьте новый API-ключ Cloud.ru").Trim().Trim('"').Trim("'")
+        if (-not [string]::IsNullOrWhiteSpace($newCloud) -and (Test-Path $ocFile)) {
+            $cfg = Get-Content $ocFile -Raw | ConvertFrom-Json
+            if ($cfg.provider.gigachat_cloud) {
+                $cfg.provider.gigachat_cloud.options.apiKey = $newCloud
+                $cfg | ConvertTo-Json -Depth 6 | Set-Content $ocFile -Encoding UTF8
+                Write-Host "  [ГОТОВО] Новый API-ключ Cloud.ru обновлён в opencode.json." -ForegroundColor Green
+            }
+        }
+    }
+}
+
+# Запускаем скрытый шлюз Sber Studio, если .env существует, а процесс не запущен
+if ((Test-Path $envFile) -and (Test-Path $hiddenVbs)) {
+    if (-not (Get-Process -Name "gpt2giga" -ErrorAction SilentlyContinue)) {
+        Write-Host "  [ИНФО] Запускаю скрытый шлюз Sber Studio..." -ForegroundColor Gray
+        Start-Process -FilePath "wscript.exe" -ArgumentList "`"$hiddenVbs`""
+        Start-Sleep -Seconds 2
+    }
+}
+
+$providersMap = @{}
+$defaultModelFull = ""
+
+if (Test-Path $envFile) {
+    $sberModels = $null
+    for ($i = 1; $i -le 12; $i++) {
         try {
-            `$resp = Invoke-RestMethod -Uri 'http://localhost:8090/v1/models' -TimeoutSec 5
-            `$sberModels = @(`$resp.data | Select-Object -ExpandProperty id | Where-Object { `$_ -notmatch 'Embedding' })
+            $resp = Invoke-RestMethod -Uri 'http://localhost:8090/v1/models' -TimeoutSec 5
+            $sberModels = @($resp.data | Select-Object -ExpandProperty id | Where-Object { $_ -notmatch 'Embedding' })
             break
         } catch { Start-Sleep -Seconds 2 }
     }
-    if (`$sberModels -and `$sberModels.Count -gt 0) {
-        `$sberMap = @{}
-        foreach (`$m in `$sberModels) { `$sberMap[`$m] = @{ name = "`$m (Sber)" } }
-        `$providersMap['gigachat_sber'] = @{
+    if ($sberModels -and $sberModels.Count -gt 0) {
+        $sberMap = @{}
+        foreach ($m in $sberModels) { $sberMap[$m] = @{ name = "$m (Sber)" } }
+        $providersMap['gigachat_sber'] = @{
             npm = '@ai-sdk/openai-compatible'
             name = 'GigaChat (Sber Studio)'
             options = @{ baseURL = 'http://localhost:8090/v1'; apiKey = 'dummy' }
-            models = `$sberMap
+            models = $sberMap
         }
-        `$defSber = if (`$sberModels -contains 'GigaChat-3-Pro') { 'GigaChat-3-Pro' } else { `$sberModels[0] }
-        `$defaultModelFull = "gigachat_sber/`$defSber"
-        Write-Host "[OK] Sber Studio: загружено моделей с сервера - `$(`$sberModels.Count)" -ForegroundColor Green
+        $defSber = if ($sberModels -contains 'GigaChat-3-Pro') { 'GigaChat-3-Pro' } else { $sberModels[0] }
+        $defaultModelFull = "gigachat_sber/$defSber"
+        Write-Host "  [OK] Sber Studio: загружено моделей с сервера - $($sberModels.Count)" -ForegroundColor Green
     } else {
-        Write-Host "[ОШИБКА] Не удалось получить модели от Sber Studio (проверьте ключ или окно шлюза)." -ForegroundColor Red
+        Write-Host "  [ОШИБКА] Sber Studio не отвечает (проверьте ключ или Scope)." -ForegroundColor Red
     }
 }
 
-if (`$useCloud) {
-    `$cloudHost = 'https://' + 'foundation-models.api.' + 'cloud.ru'
-    `$cloudBase = `$cloudHost + '/v1'
-    `$cloudModels = `$null
+$cloudKey = ""
+if (Test-Path $ocFile) {
     try {
-        `$headers = @{ Authorization = "Bearer `$cloudKey" }
-        `$cResp = Invoke-RestMethod -Uri "`$cloudBase/models" -Headers `$headers -TimeoutSec 10
-        `$cloudModels = @(`$cResp.data | Select-Object -ExpandProperty id | Where-Object { `$_ -notmatch 'Embedding|ASR|Speech|Reranker|whisper' })
-    } catch {
-        Write-Host "[ОШИБКА] Не удалось получить список моделей от Cloud.ru (проверьте API-ключ или доступ в интернет)." -ForegroundColor Red
-    }
+        $oldCfg = Get-Content $ocFile -Raw | ConvertFrom-Json
+        if ($oldCfg.provider.gigachat_cloud) { $cloudKey = $oldCfg.provider.gigachat_cloud.options.apiKey }
+    } catch {}
+}
 
-    if (`$cloudModels -and `$cloudModels.Count -gt 0) {
-        Write-Host "[OK] Cloud.ru: загружено актуальных моделей с сервера - `$(`$cloudModels.Count)" -ForegroundColor Green
-        `$cloudMap = @{}
-        foreach (`$m in `$cloudModels) { `$cloudMap[`$m] = @{ name = "`$m (Cloud.ru)" } }
-        `$providersMap['gigachat_cloud'] = @{
-            npm = '@ai-sdk/openai-compatible'
-            name = 'Cloud.ru (Foundation Models)'
-            options = @{ baseURL = `$cloudBase; apiKey = `$cloudKey }
-            models = `$cloudMap
+if (-not [string]::IsNullOrWhiteSpace($cloudKey)) {
+    $cloudBase = 'https://' + 'foundation-models.api.' + 'cloud.ru/v1'
+    try {
+        $cResp = Invoke-RestMethod -Uri "$cloudBase/models" -Headers @{ Authorization = "Bearer $cloudKey" } -TimeoutSec 10
+        $cloudModels = @($cResp.data | Select-Object -ExpandProperty id | Where-Object { $_ -notmatch 'Embedding|ASR|Speech|Reranker|whisper' })
+        if ($cloudModels.Count -gt 0) {
+            $cloudMap = @{}
+            foreach ($m in $cloudModels) { $cloudMap[$m] = @{ name = "$m (Cloud.ru)" } }
+            $providersMap['gigachat_cloud'] = @{
+                npm = '@ai-sdk/openai-compatible'
+                name = 'Cloud.ru (Foundation Models)'
+                options = @{ baseURL = $cloudBase; apiKey = $cloudKey }
+                models = $cloudMap
+            }
+            $prefCloud = if ($cloudModels -contains 'GigaChat/GigaChat-4-708B-A41') { 'GigaChat/GigaChat-4-708B-A41' } else { $cloudModels[0] }
+            $defaultModelFull = "gigachat_cloud/$prefCloud"
+            Write-Host "  [OK] Cloud.ru: загружено моделей с сервера - $($cloudModels.Count)" -ForegroundColor Green
         }
-        `$prefCloud = if (`$cloudModels -contains 'GigaChat/GigaChat-4-708B-A41') { 'GigaChat/GigaChat-4-708B-A41' } else { `$cloudModels[0] }
-        `$defaultModelFull = "gigachat_cloud/`$prefCloud"
-    } else {
-        Write-Host "[ВНИМАНИЕ] Провайдер Cloud.ru не добавлен в конфиг, так как сервер вернул пустой список моделей." -ForegroundColor Yellow
+    } catch {
+        Write-Host "  [ОШИБКА] Cloud.ru не отвечает (проверьте API-ключ)." -ForegroundColor Red
     }
 }
 
-if (`$providersMap.Count -gt 0) {
-    `$ocDir = "`$env:USERPROFILE\.config\opencode"
-    New-Item -ItemType Directory -Force -Path `$ocDir | Out-Null
+if ($providersMap.Count -gt 0) {
     @{
-        '`$schema' = 'https://' + 'opencode.ai' + '/config.json'
-        provider = `$providersMap
-        model = `$defaultModelFull
-    } | ConvertTo-Json -Depth 6 | Set-Content -Path "`$ocDir\opencode.json" -Encoding UTF8
-    Write-Host "[ГОТОВО] Конфиг OpenCode обновлён! Модель по умолчанию: `$defaultModelFull" -ForegroundColor Cyan
+        '$schema' = 'https://' + 'opencode.ai' + '/config.json'
+        provider = $providersMap
+        model = $defaultModelFull
+    } | ConvertTo-Json -Depth 6 | Set-Content -Path $ocFile -Encoding UTF8
+    Write-Host "  [ГОТОВО] Конфиг OpenCode обновлён! Модель по умолчанию: $defaultModelFull" -ForegroundColor Cyan
 }
-"@ | Set-Content -Path $syncScript -Encoding UTF8
+'@
 
-& powershell -ExecutionPolicy Bypass -File $syncScript
+Set-Content -Path $syncScript -Value $managerCode -Encoding UTF8
 
+# Первый запуск синхронизации без интерактивного меню
+& powershell -ExecutionPolicy Bypass -File $syncScript -AutoRun
+
+# Создаём ярлык на Рабочем столе для управления ключами, перезапуска шлюза и обновления моделей
 $Wsh = New-Object -ComObject WScript.Shell
-$updLnk = "$env:USERPROFILE\Desktop\Обновить список моделей GigaChat.lnk"
+$updLnk = "$env:USERPROFILE\Desktop\Управление ключами и моделями GigaChat.lnk"
 $u = $Wsh.CreateShortcut($updLnk)
 $u.TargetPath = "powershell.exe"
 $u.Arguments = "-ExecutionPolicy Bypass -NoExit -File `"$syncScript`""
 $u.WorkingDirectory = $appDir
 $u.Save()
-Ok "На Рабочем столе создан ярлык 'Обновить список моделей GigaChat'."
+Ok "На Рабочем столе создан ярлык 'Управление ключами и моделями GigaChat'."
 
 # ШАГ 5. Контрольный тест и инструкция
 Step "5/5. Контрольный тест и финальная инструкция"
