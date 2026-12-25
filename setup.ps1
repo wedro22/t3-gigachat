@@ -112,7 +112,7 @@ if ($t3Installed -or (Test-Path $t3LocalPath)) {
             if ($asset) {
                 $t3Exe = "$env:TEMP\t3code-setup.exe"
                 (New-Object Net.WebClient).DownloadFile($asset.browser_download_url, $t3Exe)
-                Start-Process -FilePath $t3Exe -ArgumentList "/S" -Wait
+                Start-Process -FilePath $t3Exe -Wait
             } else {
                 throw "Не найден установочный .exe файл в релизе GitHub"
             }
