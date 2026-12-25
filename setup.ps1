@@ -332,6 +332,13 @@ if ($useSber) {
     } catch { Warn "Тестовый запрос к Sber Studio не прошёл (проверьте выбранную модель в T3 Code)." }
 }
 
+# Автоматический запуск T3 Code после завершения настройки
+$t3ExeFound = Get-ChildItem "$env:LOCALAPPDATA\Programs\t3code", "$env:LOCALAPPDATA\Programs", "$env:ProgramFiles" -Filter "T3 Code*.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($t3ExeFound) {
+    Ok "Запускаю $($t3ExeFound.Name)..."
+    Start-Process -FilePath $t3ExeFound.FullName
+}
+
 Write-Host "`n=====================================================================" -ForegroundColor Green
 Write-Host "  УСТАНОВКА ЗАВЕРШЕНА! ЧТО ОСТАЛОСЬ СДЕЛАТЬ В T3 CODE (15 СЕКУНД):" -ForegroundColor White
 Write-Host "=====================================================================" -ForegroundColor Green
