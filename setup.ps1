@@ -200,7 +200,9 @@ cd /d "$appDir"
     "CreateObject(`"WScript.Shell`").Run `"`"`"$launcherCmd`"`"`", 0, False" | Set-Content -Path $hiddenVbs -Encoding ASCII
 
     $Wsh = New-Object -ComObject WScript.Shell
-    $deskLnk = "$env:USERPROFILE\Desktop\Запуск GigaChat для T3 Code.lnk"
+    $deskDir = [Environment]::GetFolderPath('Desktop')
+    $deskLnk = "$deskDir\Запуск GigaChat для T3 Code.lnk"
+
     $s = $Wsh.CreateShortcut($deskLnk)
     $s.TargetPath = $hiddenVbs; $s.WorkingDirectory = $appDir; $s.Save()
 
@@ -378,7 +380,7 @@ Set-Content -Path $syncScript -Value $managerCode -Encoding UTF8
 
 # Создаём ярлык на Рабочем столе для управления ключами, перезапуска шлюза и обновления моделей
 $Wsh = New-Object -ComObject WScript.Shell
-$updLnk = "$env:USERPROFILE\Desktop\Управление ключами и моделями GigaChat.lnk"
+$updLnk = "$([Environment]::GetFolderPath('Desktop'))\Управление ключами и моделями GigaChat.lnk"
 $u = $Wsh.CreateShortcut($updLnk)
 $u.TargetPath = "powershell.exe"
 $u.Arguments = "-ExecutionPolicy Bypass -NoExit -File `"$syncScript`""
