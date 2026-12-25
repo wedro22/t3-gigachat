@@ -4,7 +4,6 @@
 #>
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = "Stop"
-Set-ExecutionPolicy RemoteSigned -Scope CurrentUser -Force -ErrorAction SilentlyContinue
 
 function Step($t) { Write-Host "`n=====================================================================" -ForegroundColor DarkCyan; Write-Host "[ШАГ] $t" -ForegroundColor Cyan }
 function Info($t) { Write-Host "  [ОТЛАДКА]  $t" -ForegroundColor Gray }
