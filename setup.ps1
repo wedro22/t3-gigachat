@@ -108,7 +108,7 @@ if ($t3Installed -or (Test-Path "$t3LocalPath\T3 Code*.exe")) {
         if ($hasWinget) {
             winget install --id T3.Code -e --source winget --accept-package-agreements --accept-source-agreements
         } else {
-            $ghApi = 'https://' + 'api.' + 'https://github.com'
+            $ghApi = 'https://api.github.com/repos/pingdotgg/t3code/releases/latest'
             $rel = Invoke-RestMethod -Uri $ghApi -Headers @{ "User-Agent" = "PowerShell" }
             $asset = $rel.assets | Where-Object { $_.name -match "\.exe$" -and $_.name -notmatch "blockmap" } | Select-Object -First 1
             if ($asset) {
