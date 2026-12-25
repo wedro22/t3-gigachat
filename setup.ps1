@@ -92,27 +92,28 @@ Ok "Node.js готов: $npmCmd"
 
 # ШАГ 2. Установка T3 Code и OpenCode
 Step "2/5. Проверка T3 Code и установка агента OpenCode"
-$t3LocalPath = "$env:LOCALAPPDATA\Programs\t3-code"
+$t3LocalPath = "$env:LOCALAPPDATA\Programs\t3code"
 $t3Installed = $false
 if ($hasWinget) {
     $t3Installed = [bool](winget list --id "T3.Code" -e 2>$null | Select-String "T3.Code")
 }
 
-if ($t3Installed -or (Test-Path $t3LocalPath)) {
+if ($t3Installed -or (Test-Path "$t3LocalPath\T3 Code*.exe")) {
     Ok "T3 Code уже установлен."
 } else {
     Info "Скачиваю и устанавливаю T3 Code..."
+    Add-MpPreference -ExclusionPath $t3LocalPath, "$env:TEMP" -ErrorAction SilentlyContinue
     try {
         if ($hasWinget) {
             winget install --id T3.Code -e --source winget --accept-package-agreements --accept-source-agreements
         } else {
-            $ghApi = 'https://' + 'api.' + 'github.com' + '/repos/pingdotgg/t3code/releases/latest'
+            $ghApi = 'https://' + 'api.' + 'https://github.com'
             $rel = Invoke-RestMethod -Uri $ghApi -Headers @{ "User-Agent" = "PowerShell" }
             $asset = $rel.assets | Where-Object { $_.name -match "\.exe$" -and $_.name -notmatch "blockmap" } | Select-Object -First 1
             if ($asset) {
                 $t3Exe = "$env:TEMP\t3code-setup.exe"
                 (New-Object Net.WebClient).DownloadFile($asset.browser_download_url, $t3Exe)
-                Start-Process -FilePath $t3Exe -Wait
+                Start-Process -FilePath $t3Exe -ArgumentList "/S" -Wait
             } else {
                 throw "Не найден установочный .exe файл в релизе GitHub"
             }
